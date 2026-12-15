@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>HYPEON</title>
 <meta name="description" content="Онлайн-магазин: корзина, админ-панель, свои товары с фото, видео, вариантами и логотипом.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' https://www.gstatic.com https://*.googleapis.com https://*.firebaseio.com https://*.firebasestorage.app https://cdnjs.cloudflare.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://cdnjs.cloudflare.com https://apis.google.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' https: data: blob:; media-src 'self' https: data: blob:; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebasestorage.app wss://*.firebaseio.com https://www.gstatic.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'self';">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Manrope:wght@400;500;700&family=Galada&family=Pacifico&display=swap" rel="stylesheet">
@@ -182,10 +183,21 @@ footer{padding:2rem 4%;color:var(--muted);font-size:.85rem;text-align:center;pos
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,updateProfile,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,setDoc,deleteDoc,onSnapshot} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,setDoc,deleteDoc,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getStorage,ref as storageRef,uploadBytes,getDownloadURL} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 const fbCfg={apiKey:"AIzaSyA8x7bftOCJEWDNeeZsUsDoNARidZDRHR8",authDomain:"javabro-d9a4e.firebaseapp.com",projectId:"javabro-d9a4e",storageBucket:"javabro-d9a4e.firebasestorage.app",messagingSenderId:"434122631188",appId:"1:434122631188:web:e34c7f2ec73b52d58d1f01"};
 const SUPER_EMAIL='tursunovjavohir159@gmail.com';
-const fbApp=initializeApp(fbCfg),auth=getAuth(fbApp),db=getFirestore(fbApp);
+const fbApp=initializeApp(fbCfg),auth=getAuth(fbApp),db=getFirestore(fbApp),storage=getStorage(fbApp);
+const safeMediaUrl=(u,allowDataPrefix='')=>{
+ if(typeof u!=='string')return '';
+ const s=u.trim();
+ if(!s)return '';
+ if(/^https:\/\//i.test(s))return s;
+ if(allowDataPrefix&&s.startsWith(allowDataPrefix))return s;
+ return '';
+};
+const safeImgSrc=u=>safeMediaUrl(u,'data:image/');
+const safeVideoSrc=u=>safeMediaUrl(u,'data:video/');
 let cur=null,adminList=[],openAdminAfter=false,pendingCartItem=null,authResolved=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -198,16 +210,27 @@ let products=[],cart={},fbProducts=[];
 let fid=null,cp=0,cat='Все',query='',isSwitching=false,switchSpin=0;
 const money=n=>'$'+Number(n).toFixed(2),P=id=>products.find(p=>p.id==id),user=()=>cur,isAdmin=()=>['admin','super'].includes(user()?.role),isSuper=()=>user()?.role==='super';
 const HEX=/^#[0-9a-f]{6}$/i,SHADOW='drop-shadow(0 40px 50px rgba(0,0,0,.5))';
-const mix=(h,a)=>{const n=parseInt(h.slice(1),16);return'#'+[16,8,0].map(s=>Math.round(((n>>s)&255)*a).toString(16).padStart(2,'0')).join('')};
-const colors=p=>({'--bg-inner':p.c1,'--bg-mid':p.mid||mix(p.c1,.35),'--bg-outer':p.out||mix(p.c1,.08)});
-const pimg=p=>p.logo||p.img;
+const safeHex=(v,fb='#0b8a78')=>typeof v==='string'&&HEX.test(v.trim())?v.trim():fb;
+const mix=(h,a)=>{const clean=safeHex(h,'#0b8a78');const n=parseInt(clean.slice(1),16);return'#'+[16,8,0].map(s=>Math.round(((n>>s)&255)*a).toString(16).padStart(2,'0')).join('')};
+const colors=p=>{const c1=safeHex(p?.c1,'#0b8a78');return{'--bg-inner':c1,'--bg-mid':safeHex(p?.mid,mix(c1,.35)),'--bg-outer':safeHex(p?.out,mix(c1,.08))}}
+const pimg=p=>safeImgSrc(p.logo||p.img);
 function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('on');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('on'),2600)}
 
 /* ---- Корзина привязана к конкретному пользователю (для гостя всегда пуста) ---- */
 const cartStorageKey=()=>user()?`hypeon_cart_${user().uid}`:null;
+function sanitizeCartObj(raw){
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
+ const clean={};
+ for(const [k,v] of Object.entries(raw)){
+  if(typeof k!=='string'||!k.length||k.length>300)continue;
+  const q=Math.floor(Number(v));
+  if(Number.isFinite(q)&&q>0&&q<=999)clean[k]=q;
+ }
+ return clean;
+}
 function loadUserCart(){
  const k=cartStorageKey();
- cart=k?ls.get(k,{}):{};
+ cart=k?sanitizeCartObj(ls.get(k,{})):{};
  renderCart();
 }
 function saveCart(){
@@ -237,7 +260,7 @@ function renderHero(){
  $('#hAction').style.display='';
  $('#hName').textContent=p.name;$('#hDesc').textContent=p.desc;$('#hPrice').textContent=money(p.price);
  const vs=[0,1].map(i=>products[(cp+i)%products.length]).filter((x,i,a)=>x&&a.indexOf(x)===i);
- $('#cards').innerHTML=vs.map(x=>`<div class="card ${x.id==fid?'active':''}" data-act="pick" data-id="${x.id}"><img src="${esc(x.img)}" alt="${esc(x.name)}"${x.dim?' style="filter:brightness(.7)"':''}><div class="card-info"><span>${esc(x.name)}</span><span>${money(x.price)}</span></div></div>`).join('')}
+ $('#cards').innerHTML=vs.map(x=>`<div class="card ${x.id==fid?'active':''}" data-act="pick" data-id="${esc(x.id)}"><img src="${esc(x.img)}" alt="${esc(x.name)}"${x.dim?' style="filter:brightness(.7)"':''}><div class="card-info"><span>${esc(x.name)}</span><span>${money(x.price)}</span></div></div>`).join('')}
 function pick(id){if(isSwitching||id==fid)return;fid=id;renderHero();switchProduct(P(id))}
 
 function switchProduct(p){
@@ -246,7 +269,7 @@ function switchProduct(p){
  gsap.to(document.body,{...colors(p),duration:1.5,ease:'power2.inOut'});
  const so={val:0,blur:0},upd=()=>{switchSpin=so.val;prodImg.style.filter=`blur(${so.blur}px) ${SHADOW}`};
  gsap.to(so,{val:360,blur:15,duration:.6,ease:'power2.in',onUpdate:upd,onComplete:()=>{
-  prodImg.src=p.img;
+  prodImg.src=safeImgSrc(p.img);
   gsap.to(so,{val:720,blur:0,duration:1.5,ease:'back.out(0.7)',onUpdate:upd,onComplete:()=>{switchSpin=0;prodImg.style.filter=SHADOW}})}});
  let done=0;
  allBerries.forEach(berry=>{
@@ -326,7 +349,7 @@ function renderCart(){
   const p=P(cartPid(k)),q=cart[k],opts=cartOpts(k),maxQ=getVariantStock(p,opts);
   const optText=Object.entries(opts).map(([a,b])=>`${esc(a)}: ${esc(b)}`).join(' · ');
   s+=p.price*q;n+=q;
-  return`<div class="it"><img src="${esc(p.img)}" alt=""><div><b>${esc(p.name)}</b>${optText?`<br><small>${optText}</small>`:''}<br><small>${money(p.price)} · ост: ${maxQ}</small></div><div class="qty"><button data-act="dec" data-key="${esc(k)}">−</button>${q}<button data-act="inc" data-key="${esc(k)}">+</button></div></div>`
+  return`<div class="it"><img src="${esc(safeImgSrc(p.img))}" alt=""><div><b>${esc(p.name)}</b>${optText?`<br><small>${optText}</small>`:''}<br><small>${money(p.price)} · ост: ${maxQ}</small></div><div class="qty"><button data-act="dec" data-key="${esc(k)}">−</button>${q}<button data-act="inc" data-key="${esc(k)}">+</button></div></div>`
  }).join(''):'<p class="empty">Корзина пуста</p>';
  $('#sum').textContent=money(s);$('#cnt').textContent=n;
 }
@@ -360,9 +383,12 @@ function addCart(id,opts=null){
 /* ---- полноценная карточка товара ---- */
 let pdState={id:null,media:[],idx:0,opts:{}};
 function getProductMedia(p){
- const list=[{type:'img',src:p.img}];
- if(Array.isArray(p.gallery))p.gallery.forEach(src=>{if(src)list.push({type:'img',src})});
- if(p.video)list.push({type:'video',src:p.video});
+ const list=[];
+ const mainS=safeImgSrc(p.img);
+ if(mainS)list.push({type:'img',src:mainS});
+ if(Array.isArray(p.gallery))p.gallery.forEach(raw=>{const s=safeImgSrc(raw);if(s)list.push({type:'img',src:s})});
+ const vidS=safeVideoSrc(p.video);
+ if(vidS)list.push({type:'video',src:vidS});
  return list;
 }
 function renderProductMedia(){
@@ -444,7 +470,16 @@ onAuthStateChanged(auth,async u=>{
   return;
  }
  const email=(u.email||'').toLowerCase();let role='user',aname='';
- if(email===SUPER_EMAIL)role='super';else{try{const d=await getDoc(doc(db,'admins',email));if(d.exists()){role='admin';aname=d.data().name||''}}catch(e){}}
+ if(email===SUPER_EMAIL)role='super';else{
+  try{
+   const byUid=await getDoc(doc(db,'admins',u.uid));
+   if(byUid.exists()&&byUid.data().role==='admin'){role='admin';aname=byUid.data().name||''}
+   else if(email){
+    const byEmail=await getDoc(doc(db,'admins',email));
+    if(byEmail.exists()&&byEmail.data().role==='admin'){role='admin';aname=byEmail.data().name||''}
+   }
+  }catch(e){}
+ }
  cur={uid:u.uid,email,role,name:u.displayName||aname||(role==='super'?'Java':email.split('@')[0])};
  syncAuth();
  loadUserCart();
@@ -454,8 +489,21 @@ onAuthStateChanged(auth,async u=>{
  openAdminAfter=false;
 });
 
-function readImg(file,max){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=no;r.onload=()=>{const im=new Image();im.onerror=no;im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);ok(c.toDataURL('image/webp',.8))};im.src=r.result};r.readAsDataURL(file)})}
-function readVideo(file){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=no;r.onload=()=>ok(r.result);r.readAsDataURL(file)})}
+function compressImgToBlob(file,max){return new Promise((ok,no)=>{const r=new FileReader();r.onerror=no;r.onload=()=>{const im=new Image();im.onerror=no;im.onload=()=>{const k=Math.min(1,max/Math.max(im.width,im.height)),c=document.createElement('canvas');c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);c.toBlob(b=>b?ok(b):no(new Error('blob')),'image/webp',.82)};im.src=r.result};r.readAsDataURL(file)})}
+function blobToDataUrl(blob){
+ return new Promise((ok,no)=>{
+  const r=new FileReader();
+  r.onerror=no;
+  r.onload=()=>ok(String(r.result||''));
+  r.readAsDataURL(blob);
+ });
+}
+async function storeMediaInFirestore(blob,maxBytes=240000){
+ if(!blob||blob.size>maxBytes)throw new Error('MEDIA_TOO_LARGE');
+ const dataUrl=await blobToDataUrl(blob);
+ if(!dataUrl.startsWith('data:image/'))throw new Error('BAD_MEDIA');
+ return dataUrl;
+}
 
 function collectAdminOptions(){
  const options=[];
@@ -498,13 +546,14 @@ function syncVariantStockUI(){
 }
 function addOptionBuilderRow(name='',vals=''){
  const wrap=$('#optList');if(!wrap)return;
+ if(wrap.querySelectorAll('.opt-row').length>=4)return toast('Максимум 4 параметра на товар');
  const row=document.createElement('div');row.className='opt-row';
  row.innerHTML=`<input class="oname" placeholder="Параметр (напр. Размер)" value="${esc(name)}" maxlength="24"><input class="ovals" placeholder="Значения через запятую (S, M, L)" value="${esc(vals)}" maxlength="120"><button type="button" data-act="rmOptRow" title="Удалить параметр">✕</button>`;
  wrap.appendChild(row);
  syncVariantStockUI();
 }
 
-const superBlock=()=>!isSuper()?'':`<div class="adm-sec"><div class="adm-sec-title">Новый администратор</div><div id="sf" class="fm"><input name="name" placeholder="Имя" maxlength="30"><input name="email" type="email" placeholder="Email нового админа"><input name="pass" type="text" placeholder="Пароль (мин. 6 символов)"><div class="err" id="se"></div><button class="wide" data-act="doAdmin">Добавить администратора</button></div></div><div class="adm-sec" style="margin-top:.9rem"><div class="adm-sec-title">Список админов</div><div class="al"><b>Java</b><span>${esc(SUPER_EMAIL)}</span><span>супер</span></div>${adminList.map(u=>`<div class="al"><b>${esc(u.name||'')}</b><span>${esc(u.email)}</span><button data-act="revoke" data-email="${esc(u.email)}">Снять</button></div>`).join('')}</div>`;
+const superBlock=()=>!isSuper()?'':`<div class="adm-sec"><div class="adm-sec-title">Новый администратор</div><div id="sf" class="fm"><input name="name" placeholder="Имя" maxlength="30"><input name="email" type="email" placeholder="Email нового админа"><input name="pass" type="password" autocomplete="new-password" placeholder="Пароль (мин. 6 символов)"><div class="err" id="se"></div><button class="wide" data-act="doAdmin">Добавить администратора</button></div></div><div class="adm-sec" style="margin-top:.9rem"><div class="adm-sec-title">Список админов</div><div class="al"><b>Java</b><span>${esc(SUPER_EMAIL)}</span><span>супер</span></div>${adminList.map(u=>`<div class="al"><b>${esc(u.name||'')}</b><span>${esc(u.email)}</span><button data-act="revoke" data-email="${esc(u.email)}">Снять</button></div>`).join('')}</div>`;
 
 async function adminView(tab='add'){if(!isAdmin())return;
  if(isSuper()){try{adminList=(await getDocs(collection(db,'admins'))).docs.map(d=>({email:d.id,...d.data()}))}catch(e){adminList=[]}}
@@ -572,7 +621,7 @@ async function adminView(tab='add'){if(!isAdmin())return;
   <div id="admPaneList" style="display:${tab==='list'?'grid':'none'};gap:.6rem">
    <div class="adm-sec">
     <div class="adm-sec-title">Все товары в базе (${products.length})</div>
-    ${products.length?products.map(p=>`<div class="al"><img src="${esc(p.img)}" alt=""><div><b>${esc(p.name)}</b><br><small style="color:var(--muted)">${esc(p.cat)} · ${money(p.price)} · ${getTotalStock(p)} шт.</small></div><button data-act="del" data-id="${esc(p.id)}">Удалить</button></div>`).join(''):'<p class="empty">Товаров пока нет</p>'}
+    ${products.length?products.map(p=>`<div class="al"><img src="${esc(safeImgSrc(p.img))}" alt=""><div><b>${esc(p.name)}</b><br><small style="color:var(--muted)">${esc(p.cat)} · ${money(p.price)} · ${getTotalStock(p)} шт.</small></div><button data-act="del" data-id="${esc(p.id)}">Удалить</button></div>`).join(''):'<p class="empty">Товаров пока нет</p>'}
    </div>
   </div>
 
@@ -604,10 +653,16 @@ async function adminView(tab='add'){if(!isAdmin())return;
  window.doAdd=async()=>{const f=fd('#pf'),pe=$('#pe');
   if(!f.name.trim()||f.price===''||!f.cat.trim()||!f.img)return pe.textContent='Заполните название, цену, категорию и выберите главное фото';
   if(!HEX.test(f.c1))return;
-  if(f.video&&f.video.size>650000)return pe.textContent='Видео слишком тяжёлое (максимум ~600 КБ, чтобы поместилось в базу)';
-  pe.textContent='Сохраняю товар в базу…';
+  if(!f.img.type||!f.img.type.startsWith('image/'))return pe.textContent='Главный файл должен быть изображением';
+  if(f.video&&f.video.size>15*1024*1024)return pe.textContent='Видео слишком тяжёлое (максимум 15 МБ)';
+  const options=collectAdminOptions().slice(0,4).map(o=>({...o,values:o.values.slice(0,8)}));
+  const combos=buildCombinations(options);
+  if(combos.length>36)return pe.textContent='Слишком много комбинаций параметров (максимум 36)';
+  const addBtn=document.querySelector('[data-act="doAdd"]');
+  if(addBtn?.disabled)return;
+  if(addBtn)addBtn.disabled=true;
+  pe.textContent='Загружаю медиа и сохраняю товар…';
   try{
-   const options=collectAdminOptions();
    const baseStock=Math.max(0,parseInt(f.stock,10)||0);
    const variantStock={};
    if(options.length){
@@ -618,26 +673,67 @@ async function adminView(tab='add'){if(!isAdmin())return;
     });
    }
    const totalQty=options.length?Object.values(variantStock).reduce((a,b)=>a+b,0):baseStock;
-   const p={name:f.name.trim(),price:Math.max(0,+f.price||0),cat:f.cat.trim(),desc:f.desc.trim(),stock:totalQty,c1:f.c1,img:await readImg(f.img,600),created:Date.now()};
+   if(f.video&&f.video.size)return pe.textContent='Без Firebase Storage видео лучше вставлять внешней https-ссылкой или не загружать файлом';
+   const mainBlob=await compressImgToBlob(f.img,720);
+   const imgUrl=await storeMediaInFirestore(mainBlob,260000);
+   const p={name:f.name.trim(),price:Math.max(0,+f.price||0),cat:f.cat.trim(),desc:f.desc.trim(),stock:totalQty,c1:f.c1,img:imgUrl,created:Date.now()};
    if(options.length){p.options=options;p.variantStock=variantStock}
+   let approxBytes=imgUrl.length;
    if(f.gallery&&f.gallery.length){
     const gal=[];
-    for(const gf of f.gallery.slice(0,5))gal.push(await readImg(gf,560));
+    for(const gf of f.gallery.slice(0,3)){
+     if(!gf.type||!gf.type.startsWith('image/'))continue;
+     const gb=await compressImgToBlob(gf,640);
+     const gUrl=await storeMediaInFirestore(gb,180000);
+     if(approxBytes+gUrl.length>820000)break;
+     gal.push(gUrl);
+     approxBytes+=gUrl.length;
+    }
     if(gal.length)p.gallery=gal;
    }
-   if(f.video&&f.video.size)p.video=await readVideo(f.video);
-   if(f.logo&&f.logo.size)p.logo=await readImg(f.logo,240);
+   if(f.logo&&f.logo.size&&f.logo.type?.startsWith('image/')){
+    const lblob=await compressImgToBlob(f.logo,220);
+    const lUrl=await storeMediaInFirestore(lblob,100000);
+    if(approxBytes+lUrl.length<=880000)p.logo=lUrl;
+   }
    if(f.noPart)p.noPart=1;
-   const totalSize=p.img.length+(p.logo||'').length+(p.video||'').length+(p.gallery?p.gallery.join('').length:0);
-   if(totalSize>950000)return pe.textContent='Суммарный размер фото и видео превышает лимит базы (~950 КБ). Уменьшите количество фото или вес видео.';
    await setDoc(doc(collection(db,'products')),p);
    adminView('list');
    toast('Товар добавлен в магазин!');
-  }catch(x){pe.textContent=x.code==='permission-denied'?'Нет прав на добавление товаров':'Не удалось сохранить товар'}}
+  }catch(x){
+   pe.textContent=x?.message==='MEDIA_TOO_LARGE'?'Слишком крупное изображение для документа Firestore — выберите фото попроще':(x.code==='permission-denied'?'Нет прав на добавление товаров':'Не удалось сохранить товар');
+  }finally{
+   if(addBtn)addBtn.disabled=false;
+  }
+ }
 }
 
 onSnapshot(collection(db,'products'),snap=>{
- fbProducts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.created||0)-(b.created||0));
+ fbProducts=snap.docs.map(d=>{
+  const raw=d.data()||{};
+  const safePrice=Math.max(0,Number(raw.price)||0);
+  const safeStock=Math.max(0,Number(raw.stock)??10);
+  const cleanVs={};
+  if(raw.variantStock&&typeof raw.variantStock==='object'&&!Array.isArray(raw.variantStock)){
+   for(const [vk,vv] of Object.entries(raw.variantStock)){
+    if(typeof vk==='string'&&vk.length<=240){
+     const n=Math.floor(Number(vv));
+     if(Number.isFinite(n)&&n>=0)cleanVs[vk]=n;
+    }
+   }
+  }
+  return {
+   ...raw,
+   id:d.id,
+   name:String(raw.name||'').slice(0,80),
+   cat:String(raw.cat||'').slice(0,40),
+   desc:String(raw.desc||'').slice(0,500),
+   price:Number.isFinite(safePrice)?safePrice:0,
+   stock:Number.isFinite(safeStock)?safeStock:0,
+   c1:safeHex(raw.c1,'#0b8a78'),
+   variantStock:Object.keys(cleanVs).length?cleanVs:raw.variantStock
+  };
+ }).sort((a,b)=>(a.created||0)-(b.created||0));
  products=[...fbProducts];
  cp=Math.min(cp,Math.max(0,products.length-1));
  if(!products.length){fid=null;renderHero();switchProduct(null)}
@@ -687,31 +783,75 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   },
   dec:()=>{if(!user())return;if(--cart[key]<=0)delete cart[key];saveCart()},
   checkout:async()=>{
-   if(!user()){toast('Войдите в аккаунт для оформления заказа');authView('login');return}
-   const keys=Object.keys(cart).filter(k=>P(cartPid(k)));
+   const u=user();
+   if(!u){toast('Войдите в аккаунт для оформления заказа');authView('login');return}
+   const keys=Object.keys(cart).filter(k=>P(cartPid(k))&&Math.max(0,parseInt(cart[k],10)||0)>0);
    if(!keys.length)return toast('Корзина пуста');
+   const cBtn=document.querySelector('[data-act="checkout"]');
+   if(cBtn?.disabled)return;
+   if(cBtn)cBtn.disabled=true;
    try{
-    const byPid={};
-    for(const k of keys){
-     const pid=cartPid(k),p=P(pid),q=cart[k],opts=cartOpts(k),vk=makeVariantKey(opts);
-     const avail=getVariantStock(p,opts);
-     if(q>avail)return toast(`Недостаточно товара «${p.name}» (доступно: ${avail} шт.)`);
-     if(!byPid[pid])byPid[pid]={p,vs:{...(p.variantStock||{})},stock:getTotalStock(p)};
-     if(p.options&&p.options.length){
-      byPid[pid].vs[vk]=Math.max(0,(byPid[pid].vs[vk]??avail)-q);
-      byPid[pid].stock=Object.values(byPid[pid].vs).reduce((a,b)=>a+Math.max(0,Number(b)||0),0);
-     }else{
-      byPid[pid].stock=Math.max(0,byPid[pid].stock-q);
+    let orderTotal=0;
+    const orderItems=[];
+    await runTransaction(db,async tx=>{
+     const reqByPid={};
+     for(const k of keys){
+      const pid=cartPid(k),qty=Math.max(0,parseInt(cart[k],10)||0),opts=cartOpts(k),vk=makeVariantKey(opts);
+      if(!qty)continue;
+      if(!reqByPid[pid])reqByPid[pid]=[];
+      reqByPid[pid].push({qty,opts,vk});
      }
-    }
-    for(const pid of Object.keys(byPid)){
-     const info=byPid[pid];
-     const patch={stock:info.stock};
-     if(info.p.options&&info.p.options.length)patch.variantStock=info.vs;
-     await setDoc(doc(db,'products',pid),patch,{merge:true});
-    }
+     const pids=Object.keys(reqByPid);
+     const snapMap={};
+     for(const pid of pids){
+      const ref=doc(db,'products',pid);
+      const snap=await tx.get(ref);
+      if(!snap.exists())throw new Error('OUT_OF_STOCK:Товар не найден');
+      snapMap[pid]={ref,data:snap.data()};
+     }
+     for(const pid of pids){
+      const {ref,data}=snapMap[pid];
+      const pObj={id:pid,...data};
+      const hasOpts=Array.isArray(pObj.options)&&pObj.options.length>0;
+      const nextVs=hasOpts?{...(pObj.variantStock||{})}:null;
+      let nextStock=getTotalStock(pObj);
+      for(const item of reqByPid[pid]){
+       const avail=getVariantStock(pObj,item.opts);
+       if(item.qty>avail)throw new Error(`OUT_OF_STOCK:Недостаточно «${pObj.name}» (доступно: ${avail} шт.)`);
+       if(hasOpts){
+        nextVs[item.vk]=Math.max(0,(nextVs[item.vk]??avail)-item.qty);
+        nextStock=Object.values(nextVs).reduce((a,b)=>a+Math.max(0,Number(b)||0),0);
+       }else{
+        nextStock=Math.max(0,nextStock-item.qty);
+       }
+       const unitPrice=Math.max(0,Number(pObj.price)||0);
+       orderTotal+=unitPrice*item.qty;
+       orderItems.push({productId:pid,name:pObj.name,price:unitPrice,qty:item.qty,options:item.opts});
+      }
+      const patch={stock:nextStock};
+      if(hasOpts)patch.variantStock=nextVs;
+      tx.update(ref,patch);
+     }
+     const orderRef=doc(collection(db,'orders'));
+     tx.set(orderRef,{
+      userId:u.uid,
+      userEmail:u.email||'',
+      items:orderItems,
+      total:Number(orderTotal.toFixed(2)),
+      status:'created',
+      createdAt:serverTimestamp()
+     });
+    });
     cart={};saveCart();closeAll();toast('Заказ оформлен, спасибо!');
-   }catch(x){toast(fbErr(x.code))}
+   }catch(x){
+    if(x&&typeof x.message==='string'&&x.message.startsWith('OUT_OF_STOCK:')){
+     toast(x.message.replace('OUT_OF_STOCK:',''));
+     return;
+    }
+    toast(fbErr(x.code));
+   }finally{
+    if(cBtn)cBtn.disabled=false;
+   }
   },
   pdMedia:()=>{pdState.idx=+t.dataset.idx;renderProductMedia()},
   pdOpt:()=>{
@@ -748,10 +888,12 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   auth:()=>authView('login'),login:()=>authView('login'),reg:()=>authView('reg'),
   account:()=>{const u=user();openModal(`<h3>${esc(u.name)}</h3><p style="color:var(--muted);margin-bottom:1rem">${esc(u.email)} · ${u.role=='super'?'супер-админ':u.role=='admin'?'администратор':'покупатель'}</p><button class="wide" data-act="logout">Выйти из аккаунта</button>`)},
   logout:async()=>{
+   const prevKey=cartStorageKey();
    await signOut(auth);
+   if(prevKey)ls.del(prevKey);
+   ls.del('orbit_v3_cart');
    cur=null;
    cart={};
-   ls.del('orbit_v3_cart');
    syncAuth();
    renderCart();
    closeAll();
@@ -761,9 +903,33 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
   doAdmin:async()=>{if(!isSuper())return;const f=fd('#sf'),se=$('#se'),email=(f.email||'').trim().toLowerCase(),pass=(f.pass||'').trim(),name=(f.name||'').trim();
    if(!name||!/^\S+@\S+\.\S+$/.test(email)||pass.length<6)return se.textContent='Укажите имя, email и пароль от 6 символов';
    if(email===SUPER_EMAIL)return se.textContent='Это супер-админ';
+   const btn=document.querySelector('[data-act="doAdmin"]');if(btn)btn.disabled=true;
    se.textContent='Добавляю…';
-   try{try{const a2=initializeApp(fbCfg,'sec'+Date.now()),au2=getAuth(a2);const c=await createUserWithEmailAndPassword(au2,email,pass);await updateProfile(c.user,{displayName:name});await signOut(au2)}catch(x){if(x.code!=='auth/email-already-in-use')throw x}
-    await setDoc(doc(db,'admins',email),{name,role:'admin'});adminView('admins');toast('Администратор добавлен')}catch(x){se.textContent=fbErr(x.code)}},
+   let secApp=null,createdUid='';
+   try{
+    try{
+     secApp=initializeApp(fbCfg,'sec'+Date.now());
+     const au2=getAuth(secApp);
+     const c=await createUserWithEmailAndPassword(au2,email,pass);
+     createdUid=c.user.uid;
+     await updateProfile(c.user,{displayName:name});
+     await signOut(au2);
+    }catch(x){
+     if(x.code!=='auth/email-already-in-use')throw x;
+    }
+    const adminPayload={name,email,role:'admin'};
+    if(createdUid){
+     adminPayload.uid=createdUid;
+     await setDoc(doc(db,'admins',createdUid),adminPayload);
+    }
+    await setDoc(doc(db,'admins',email),adminPayload);
+    adminView('admins');toast('Администратор добавлен');
+   }catch(x){
+    se.textContent=fbErr(x.code);
+   }finally{
+    if(btn)btn.disabled=false;
+   }
+  },
   revoke:async()=>{if(!isSuper())return;try{await deleteDoc(doc(db,'admins',t.dataset.email));adminView('admins');toast('Права сняты')}catch(x){toast(fbErr(x.code))}},
   del:async()=>{try{await deleteDoc(doc(db,'products',id));Object.keys(cart).forEach(k=>{if(cartPid(k)==id)delete cart[k]});saveCart();adminView('list');toast('Товар удалён')}catch(x){toast(fbErr(x.code))}}
  };
