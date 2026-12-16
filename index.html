@@ -183,7 +183,7 @@ footer{padding:2rem 4%;color:var(--muted);font-size:.85rem;text-align:center;pos
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,createUserWithEmailAndPassword,updateProfile,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
-import {getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import {getFirestore,collection,doc,getDoc,getDocs,setDoc,updateDoc,deleteDoc,deleteField,onSnapshot,runTransaction,serverTimestamp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 const fbCfg={apiKey:"AIzaSyA8x7bftOCJEWDNeeZsUsDoNARidZDRHR8",authDomain:"javabro-d9a4e.firebaseapp.com",projectId:"javabro-d9a4e",storageBucket:"javabro-d9a4e.firebasestorage.app",messagingSenderId:"434122631188",appId:"1:434122631188:web:e34c7f2ec73b52d58d1f01"};
 const SUPER_EMAIL='tursunovjavohir159@gmail.com';
 const fbApp=initializeApp(fbCfg),auth=getAuth(fbApp),db=getFirestore(fbApp);
@@ -504,15 +504,16 @@ async function storeMediaInFirestore(blob,maxBytes=240000){
  return dataUrl;
 }
 
-function collectAdminOptions(){
+function collectOptionsFrom(listSel='#optList'){
  const options=[];
- document.querySelectorAll('#optList .opt-row').forEach(r=>{
+ document.querySelectorAll(`${listSel} .opt-row`).forEach(r=>{
   const oname=r.querySelector('.oname').value.trim();
   const ovals=r.querySelector('.ovals').value.split(',').map(v=>v.trim()).filter(Boolean);
   if(oname&&ovals.length)options.push({name:oname,values:ovals});
  });
  return options;
 }
+const collectAdminOptions=()=>collectOptionsFrom('#optList');
 function buildCombinations(options){
  if(!options.length)return [{}];
  return options.reduce((acc,opt)=>{
@@ -525,32 +526,36 @@ function buildCombinations(options){
   return next;
  },[{}]);
 }
-function syncVariantStockUI(){
- const box=$('#variantStockBox');if(!box)return;
+function syncVariantStockUIFor(listSel='#optList',boxSel='#variantStockBox',baseSel='#baseStockInp',inpCls='vstock-inp',presetMap=null){
+ const box=$(boxSel);if(!box)return;
  const prevVals={};
- box.querySelectorAll('.vstock-inp').forEach(inp=>{prevVals[inp.dataset.vkey]=inp.value});
- const baseQty=Math.max(0,parseInt($('#baseStockInp')?.value,10)||0);
- const opts=collectAdminOptions();
+ box.querySelectorAll('.'+inpCls).forEach(inp=>{prevVals[inp.dataset.vkey]=inp.value});
+ const baseQty=Math.max(0,parseInt($(baseSel)?.value,10)||0);
+ const opts=collectOptionsFrom(listSel);
  const combos=buildCombinations(opts);
  if(!opts.length){
   box.innerHTML='';
+  box.style.display='none';
   return;
  }
+ box.style.display='grid';
  box.innerHTML=`<span class="opt-lbl">Количество по каждому варианту (шт.):</span>`+combos.map(c=>{
   const vk=makeVariantKey(c);
   const label=Object.entries(c).map(([k,v])=>`${esc(k)}: ${esc(v)}`).join(' · ');
-  const val=vk in prevVals?prevVals[vk]:baseQty;
-  return`<div class="stock-row"><span>${label}</span><input type="number" min="0" step="1" class="vstock-inp" data-vkey="${esc(vk)}" value="${esc(val)}"></div>`;
+  const val=vk in prevVals?prevVals[vk]:(presetMap&&vk in presetMap?presetMap[vk]:baseQty);
+  return`<div class="stock-row"><span>${label}</span><input type="number" min="0" step="1" class="${inpCls}" data-vkey="${esc(vk)}" value="${esc(val)}"></div>`;
  }).join('');
 }
-function addOptionBuilderRow(name='',vals=''){
- const wrap=$('#optList');if(!wrap)return;
+const syncVariantStockUI=()=>syncVariantStockUIFor('#optList','#variantStockBox','#baseStockInp','vstock-inp');
+function addOptionRowTo(listSel='#optList',boxSel='#variantStockBox',baseSel='#baseStockInp',inpCls='vstock-inp',name='',vals='',presetMap=null){
+ const wrap=$(listSel);if(!wrap)return;
  if(wrap.querySelectorAll('.opt-row').length>=4)return toast('Максимум 4 параметра на товар');
  const row=document.createElement('div');row.className='opt-row';
- row.innerHTML=`<input class="oname" placeholder="Параметр (напр. Размер)" value="${esc(name)}" maxlength="24"><input class="ovals" placeholder="Значения через запятую (S, M, L)" value="${esc(vals)}" maxlength="120"><button type="button" data-act="rmOptRow" title="Удалить параметр">✕</button>`;
+ row.innerHTML=`<input class="oname" placeholder="Параметр (напр. Размер)" value="${esc(name)}" maxlength="24"><input class="ovals" placeholder="Значения через запятую (S, M, L)" value="${esc(vals)}" maxlength="120"><button type="button" data-act="rmOptRow" data-target="${esc(listSel)}" data-box="${esc(boxSel)}" data-base="${esc(baseSel)}" data-icls="${esc(inpCls)}" title="Удалить параметр">✕</button>`;
  wrap.appendChild(row);
- syncVariantStockUI();
+ syncVariantStockUIFor(listSel,boxSel,baseSel,inpCls,presetMap);
 }
+const addOptionBuilderRow=(name='',vals='')=>addOptionRowTo('#optList','#variantStockBox','#baseStockInp','vstock-inp',name,vals);
 
 const superBlock=()=>!isSuper()?'':`<div class="adm-sec"><div class="adm-sec-title">Новый администратор</div><div id="sf" class="fm"><input name="name" placeholder="Имя" maxlength="30"><input name="email" type="email" placeholder="Email нового админа"><input name="pass" type="password" autocomplete="new-password" placeholder="Пароль (мин. 6 символов)"><div class="err" id="se"></div><button class="wide" data-act="doAdmin">Добавить администратора</button></div></div><div class="adm-sec" style="margin-top:.9rem"><div class="adm-sec-title">Список админов</div><div class="al"><b>Java</b><span>${esc(SUPER_EMAIL)}</span><span>супер</span></div>${adminList.map(u=>`<div class="al"><b>${esc(u.name||'')}</b><span>${esc(u.email)}</span><button data-act="revoke" data-email="${esc(u.email)}">Снять</button></div>`).join('')}</div>`;
 
@@ -558,41 +563,88 @@ async function editProductView(prodId){
  if(!isAdmin())return;
  const p=P(prodId);
  if(!p)return toast('Товар не найден');
- const hasOpts=Array.isArray(p.options)&&p.options.length>0;
- const combos=hasOpts?buildCombinations(p.options):[];
- const vsHtml=hasOpts
-  ?`<div class="stock-box"><span class="opt-lbl">Остатки по вариантам (шт.):</span>`+combos.map(c=>{
-    const vk=makeVariantKey(c);
-    const lbl=Object.entries(c).map(([k,v])=>`${esc(k)}: ${esc(v)}`).join(' · ');
-    const curQty=getVariantStock(p,c);
-    return`<div class="stock-row"><span>${lbl}</span><input type="number" min="0" step="1" class="edit-vstock" data-vkey="${esc(vk)}" value="${esc(curQty)}"></div>`;
-   }).join('')+`</div>`
-  :`<label>Количество в наличии (шт.)<input name="stock" type="number" min="0" step="1" value="${esc(getTotalStock(p))}" required></label>`;
+ const galList=Array.isArray(p.gallery)?p.gallery.map(safeImgSrc).filter(Boolean):[];
+ const logoSrc=safeImgSrc(p.logo);
+ const presetStock={};
+ if(p.variantStock&&typeof p.variantStock==='object'){
+  Object.entries(p.variantStock).forEach(([k,v])=>{presetStock[k]=Math.max(0,Math.floor(Number(v)||0))});
+ }
  openModal(`
-  <h3>Редактирование товара</h3>
+  <h3>Полное редактирование товара</h3>
   <div id="ef" class="fm">
    <div class="adm-sec">
-    <div class="adm-sec-title">Название, цена и описание</div>
+    <div class="adm-sec-title">1. Название, цена, категория и фон</div>
     <input name="name" value="${esc(p.name)}" placeholder="Название товара" required maxlength="40">
     <div class="two">
      <input name="price" type="number" step="0.01" min="0" value="${esc(p.price)}" placeholder="Цена, $" required>
-     <input name="cat" value="${esc(p.cat)}" placeholder="Категория" required maxlength="24">
+     <input name="cat" value="${esc(p.cat)}" placeholder="Категория (напр. Одежда)" required maxlength="24">
     </div>
     <div class="two">
-     ${vsHtml}
-     <label>Цвет фона<input name="c1" type="color" value="${esc(safeHex(p.c1,'#7c3aed'))}"></label>
+     <label>Базовое количество (шт.)<input id="editBaseStockInp" name="stock" type="number" min="0" step="1" value="${esc(getTotalStock(p))}" required></label>
+     <label>Цвет фона страницы<input name="c1" type="color" value="${esc(safeHex(p.c1,'#7c3aed'))}"></label>
     </div>
     <textarea name="desc" rows="2" placeholder="Описание товара" maxlength="300">${esc(p.desc||'')}</textarea>
    </div>
+
    <div class="adm-sec">
-    <div class="adm-sec-title">Фото товара</div>
-    <div class="prev-strip"><img src="${esc(safeImgSrc(p.img))}" alt=""></div>
-    <label>Заменить главное фото (оставьте пустым, чтобы не менять)<input name="img" type="file" accept="image/*"></label>
+    <div class="adm-sec-title">2. Параметры товара (размер, цвет и т.д.) и остатки</div>
+    <div class="preset-row">
+     <button type="button" class="preset-btn" data-act="presetOpt" data-pname="Размер" data-pvals="S, M, L, XL" data-target="#editOptList" data-box="#editVariantStockBox" data-base="#editBaseStockInp" data-icls="edit-vstock">+ Размеры (S–XL)</button>
+     <button type="button" class="preset-btn" data-act="presetOpt" data-pname="Цвет" data-pvals="Чёрный, Белый" data-target="#editOptList" data-box="#editVariantStockBox" data-base="#editBaseStockInp" data-icls="edit-vstock">+ Цвета</button>
+     <button type="button" class="preset-btn" data-act="addOptRow" data-target="#editOptList" data-box="#editVariantStockBox" data-base="#editBaseStockInp" data-icls="edit-vstock">+ Свой параметр</button>
+    </div>
+    <div class="opt-builder">
+     <div id="editOptList" style="display:grid;gap:.45rem"></div>
+     <div id="editVariantStockBox" class="stock-box" style="display:none"></div>
+    </div>
    </div>
+
+   <div class="adm-sec">
+    <div class="adm-sec-title">3. Главное фото, галерея и эффекты</div>
+    <div class="prev-strip"><img src="${esc(safeImgSrc(p.img))}" alt=""></div>
+    <label>Новое главное фото (оставьте пустым, чтобы сохранить текущее)<input id="editMainImgInp" name="img" type="file" accept="image/*"></label>
+    <div id="editMainImgPrev" class="prev-strip"></div>
+    ${galList.length?`<div class="opt-lbl">Текущая галерея (${galList.length} фото):</div><div class="prev-strip">${galList.map(g=>`<img src="${esc(g)}" alt="">`).join('')}</div>`:''}
+    <label>Новые фото галереи (если выбрать — заменят текущую галерею)<input id="editGalImgInp" name="gallery" type="file" accept="image/*" multiple></label>
+    <div id="editGalImgPrev" class="prev-strip"></div>
+    ${galList.length?`<label class="chk"><input name="clearGallery" type="checkbox"> Очистить текущую галерею</label>`:''}
+    ${logoSrc?`<div class="opt-lbl">Текущий логотип частиц:</div><div class="prev-strip"><img src="${esc(logoSrc)}" alt=""></div>`:''}
+    <label>Новый логотип/иконка для частиц<input name="logo" type="file" accept="image/*"></label>
+    ${logoSrc?`<label class="chk"><input name="clearLogo" type="checkbox"> Удалить логотип частиц</label>`:''}
+    <label class="chk"><input name="noPart" type="checkbox" ${p.noPart?'checked':''}> Отключить летающие частицы для этого товара</label>
+   </div>
+
    <div class="err" id="ee"></div>
-   <button class="wide" data-act="doSaveEdit" data-id="${esc(p.id)}">Сохранить изменения</button>
+   <button class="wide" data-act="doSaveEdit" data-id="${esc(p.id)}">Сохранить все изменения</button>
   </div>
  `,true);
+
+ if(Array.isArray(p.options)&&p.options.length){
+  p.options.slice(0,4).forEach(o=>{
+   if(o&&o.name&&Array.isArray(o.values)&&o.values.length){
+    addOptionRowTo('#editOptList','#editVariantStockBox','#editBaseStockInp','edit-vstock',o.name,o.values.join(', '),presetStock);
+   }
+  });
+ }
+ const efEl=$('#ef');
+ if(efEl){
+  efEl.addEventListener('input',e=>{
+   if(e.target.matches('#editBaseStockInp, .oname, .ovals')){
+    syncVariantStockUIFor('#editOptList','#editVariantStockBox','#editBaseStockInp','edit-vstock',presetStock);
+   }
+  });
+  $('#editMainImgInp')?.addEventListener('change',e=>{
+   const wrap=$('#editMainImgPrev');if(!wrap)return;wrap.innerHTML='';
+   const file=e.target.files?.[0];
+   if(file){const im=document.createElement('img');im.src=URL.createObjectURL(file);wrap.appendChild(im)}
+  });
+  $('#editGalImgInp')?.addEventListener('change',e=>{
+   const wrap=$('#editGalImgPrev');if(!wrap)return;wrap.innerHTML='';
+   Array.from(e.target.files||[]).slice(0,5).forEach(file=>{
+    const im=document.createElement('img');im.src=URL.createObjectURL(file);wrap.appendChild(im);
+   });
+  });
+ }
 }
 
 async function adminView(tab='add'){if(!isAdmin())return;
@@ -909,20 +961,26 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
    if(pAdm)pAdm.style.display=tab==='admins'?'grid':'none';
   },
   addOptRow:()=>{
-   addOptionBuilderRow();
-   const box=$('#variantStockBox');
-   if(box)box.style.display=collectAdminOptions().length?'grid':'none';
+   const listSel=t.dataset.target||'#optList';
+   const boxSel=t.dataset.box||'#variantStockBox';
+   const baseSel=t.dataset.base||'#baseStockInp';
+   const icls=t.dataset.icls||'vstock-inp';
+   addOptionRowTo(listSel,boxSel,baseSel,icls);
   },
   presetOpt:()=>{
-   addOptionBuilderRow(t.dataset.pname,t.dataset.pvals);
-   const box=$('#variantStockBox');
-   if(box)box.style.display=collectAdminOptions().length?'grid':'none';
+   const listSel=t.dataset.target||'#optList';
+   const boxSel=t.dataset.box||'#variantStockBox';
+   const baseSel=t.dataset.base||'#baseStockInp';
+   const icls=t.dataset.icls||'vstock-inp';
+   addOptionRowTo(listSel,boxSel,baseSel,icls,t.dataset.pname,t.dataset.pvals);
   },
   rmOptRow:()=>{
+   const listSel=t.dataset.target||'#optList';
+   const boxSel=t.dataset.box||'#variantStockBox';
+   const baseSel=t.dataset.base||'#baseStockInp';
+   const icls=t.dataset.icls||'vstock-inp';
    t.closest('.opt-row')?.remove();
-   syncVariantStockUI();
-   const box=$('#variantStockBox');
-   if(box)box.style.display=collectAdminOptions().length?'grid':'none';
+   syncVariantStockUIFor(listSel,boxSel,baseSel,icls);
   },
   doAuth:()=>window.doAuth&&window.doAuth(),doAdd:()=>window.doAdd&&window.doAdd(),
   auth:()=>authView('login'),login:()=>authView('login'),reg:()=>authView('reg'),
@@ -981,6 +1039,12 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
     ee.textContent='Проверьте название, категорию и цену';
     return;
    }
+   const options=collectOptionsFrom('#editOptList').slice(0,4).map(o=>({...o,values:o.values.slice(0,8)}));
+   const combos=buildCombinations(options);
+   if(combos.length>36){
+    ee.textContent='Слишком много комбинаций параметров (максимум 36)';
+    return;
+   }
    const btn=document.querySelector(`[data-act="doSaveEdit"][data-id="${CSS.escape(id)}"]`);
    if(btn?.disabled)return;
    if(btn)btn.disabled=true;
@@ -991,44 +1055,79 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
      cat,
      price:Number(price.toFixed(2)),
      desc:(f.desc||'').trim(),
-     c1:safeHex(f.c1,safeHex(p.c1,'#0b8a78'))
+     c1:safeHex(f.c1,safeHex(p.c1,'#0b8a78')),
+     noPart:f.noPart?1:deleteField()
     };
-    const hasOpts=Array.isArray(p.options)&&p.options.length>0;
-    let approxBytes=JSON.stringify(patch).length;
-    if(Array.isArray(p.gallery))approxBytes+=JSON.stringify(p.gallery).length;
-    if(p.logo)approxBytes+=String(p.logo).length;
-    if(hasOpts){
-     const nextVs={...(p.variantStock||{})};
-     document.querySelectorAll('#ef .edit-vstock').forEach(inp=>{
-      const vk=inp.dataset.vkey;
-      const q=Math.max(0,Math.floor(Number(inp.value)||0));
-      if(vk)nextVs[vk]=q;
+    if(options.length){
+     const nextVs={};
+     combos.forEach(c=>{
+      const vk=makeVariantKey(c);
+      const inp=document.querySelector(`#ef .edit-vstock[data-vkey="${CSS.escape(vk)}"]`);
+      nextVs[vk]=Math.max(0,Math.floor(Number(inp?.value)??Number(f.stock)??0));
      });
+     patch.options=options;
      patch.variantStock=nextVs;
      patch.stock=Object.values(nextVs).reduce((a,b)=>a+Math.max(0,Number(b)||0),0);
     }else{
      patch.stock=Math.max(0,Math.floor(Number(f.stock)||0));
+     patch.options=deleteField();
+     patch.variantStock=deleteField();
     }
+
+    let nextImg=safeImgSrc(p.img);
     if(f.img&&f.img.size){
      if(!f.img.type||!f.img.type.startsWith('image/')){
-      ee.textContent='Файл должен быть изображением';
-      return;
+      throw new Error('BAD_IMG_TYPE');
      }
      const mainBlob=await compressImgToBlob(f.img,720);
-     const newImg=await storeMediaInFirestore(mainBlob,260000);
-     if(approxBytes+newImg.length>900000){
-      throw new Error('MEDIA_TOO_LARGE');
-     }
-     patch.img=newImg;
-    }else{
-     approxBytes+=String(p.img||'').length;
-     if(approxBytes>940000)throw new Error('MEDIA_TOO_LARGE');
+     nextImg=await storeMediaInFirestore(mainBlob,260000);
+     patch.img=nextImg;
     }
+
+    let nextGallery=Array.isArray(p.gallery)?p.gallery.map(safeImgSrc).filter(Boolean):[];
+    if(f.gallery&&f.gallery.length){
+     const gal=[];
+     for(const gf of f.gallery.slice(0,3)){
+      if(!gf.type||!gf.type.startsWith('image/'))continue;
+      const gb=await compressImgToBlob(gf,640);
+      gal.push(await storeMediaInFirestore(gb,180000));
+     }
+     nextGallery=gal;
+     patch.gallery=gal.length?gal:deleteField();
+    }else if(f.clearGallery){
+     nextGallery=[];
+     patch.gallery=deleteField();
+    }
+
+    let nextLogo=safeImgSrc(p.logo);
+    if(f.logo&&f.logo.size){
+     if(!f.logo.type||!f.logo.type.startsWith('image/')){
+      throw new Error('BAD_IMG_TYPE');
+     }
+     const lblob=await compressImgToBlob(f.logo,220);
+     nextLogo=await storeMediaInFirestore(lblob,100000);
+     patch.logo=nextLogo;
+    }else if(f.clearLogo){
+     nextLogo='';
+     patch.logo=deleteField();
+    }
+
+    const approxBytes=JSON.stringify({
+     name:patch.name,cat:patch.cat,price:patch.price,desc:patch.desc,c1:patch.c1,
+     stock:patch.stock,options:options.length?options:undefined,
+     img:nextImg,gallery:nextGallery,logo:nextLogo
+    }).length;
+    if(approxBytes>920000)throw new Error('MEDIA_TOO_LARGE');
+
     await updateDoc(doc(db,'products',id),patch);
+    if(fid==id){
+     renderHero();
+     switchProduct(P(id));
+    }
     adminView('list');
     toast('Товар обновлён!');
    }catch(x){
-    ee.textContent=x?.message==='MEDIA_TOO_LARGE'?'Слишком большой объём данных для Firestore — выберите фото поменьше':fbErr(x.code);
+    ee.textContent=x?.message==='BAD_IMG_TYPE'?'Выберите файл изображения':(x?.message==='MEDIA_TOO_LARGE'?'Слишком большой объём фото/параметров для Firestore — выберите фото поменьше':fbErr(x.code));
    }finally{
     if(btn)btn.disabled=false;
    }
