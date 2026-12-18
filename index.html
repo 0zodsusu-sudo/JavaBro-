@@ -144,6 +144,9 @@ footer{padding:2rem 4%;color:var(--muted);font-size:.85rem;text-align:center;pos
 .preset-row{display:flex;gap:.4rem;flex-wrap:wrap}
 .preset-btn{background:rgba(255,255,255,.07);border:1px solid var(--glass-b);color:#fff;padding:.35rem .75rem;border-radius:100px;font-size:.74rem;transition:.2s}
 .preset-btn:hover{border-color:var(--pink);color:var(--pink)}
+.qty button{touch-action:manipulation;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
@@ -160,7 +163,7 @@ footer{padding:2rem 4%;color:var(--muted);font-size:.85rem;text-align:center;pos
   <div class="pname" id="hName"></div>
   <p class="description" id="hDesc"></p>
   <div id="hAction"><button class="primary-btn" data-act="addHero"><span id="hPrice"></span> В корзину <span class="plus-icon">+</span></button></div>
-  <div class="award-badge"><div class="award-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 15L15 18L19 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10L12 15L17 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="award-text"><span>DESIGN AWARDS</span><span>PREMIUM STORE 2026</span></div></div>
+  <div class="award-badge"><div class="award-icon"><svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path d="M12 15L15 18L19 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7 10L12 15L17 10" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></div><div class="award-text"><span>Магазин в Ташкенте</span><span>Коллекция 2026</span></div></div>
  </div>
  <div class="pl" id="bgb"></div>
  <div class="hero-center" id="hc"><img id="product-img" alt=""></div>
@@ -177,7 +180,7 @@ footer{padding:2rem 4%;color:var(--muted);font-size:.85rem;text-align:center;pos
 <footer id="foot">HYPEON · онлайн-магазин · Ташкент · hello@hypeon.example</footer>
 <div class="mask" id="mask" data-act="close"></div>
 <aside class="drawer" id="drawer"><div class="dh"><button class="nav-arrow" data-act="close" aria-label="Назад">←</button><h3>Корзина</h3></div><div class="items" id="items"></div><div class="total"><span>Итого</span><span id="sum">$0.00</span></div><button class="wide" data-act="checkout">Оформить заказ</button><button class="lnk" style="margin-top:.9rem;text-align:center" data-act="close">← Продолжить покупки</button></aside>
-<div class="modal" id="modal"><div class="box" id="box"></div></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="box" id="box"></div></div>
 <div class="toast" id="toast"></div>
 
 <script type="module">
@@ -197,7 +200,7 @@ const safeMediaUrl=(u,allowDataPrefix='')=>{
 };
 const safeImgSrc=u=>safeMediaUrl(u,'data:image/');
 const safeVideoSrc=u=>safeMediaUrl(u,'data:video/');
-let cur=null,adminList=[],openAdminAfter=false,pendingCartItem=null,authResolved=false;
+let regName='',cur=null,adminList=[],openAdminAfter=false,pendingCartItem=null,authResolved=false;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const ls={
@@ -208,6 +211,7 @@ const ls={
 let products=[],cart={},fbProducts=[];
 let fid=null,cp=0,cat='Все',query='',isSwitching=false,switchSpin=0;
 const money=n=>{const num=Number(n);return'$'+(Number.isFinite(num)&&num>=0?num:0).toFixed(2);},P=id=>products.find(p=>p.id==id),user=()=>cur,isAdmin=()=>['admin','super'].includes(user()?.role),isSuper=()=>user()?.role==='super';
+const stockNum=v=>{const n=Number(v);return v==null||!Number.isFinite(n)?10:Math.max(0,n)};
 const HEX=/^#[0-9a-f]{6}$/i,SHADOW='drop-shadow(0 40px 50px rgba(0,0,0,.5))';
 const safeHex=(v,fb='#0b8a78')=>typeof v==='string'&&HEX.test(v.trim())?v.trim():fb;
 const mix=(h,a)=>{const clean=safeHex(h,'#0b8a78');const n=parseInt(clean.slice(1),16);return'#'+[16,8,0].map(s=>Math.round(((n>>s)&255)*a).toString(16).padStart(2,'0')).join('')};
@@ -259,7 +263,7 @@ function renderHero(){
  $('#hAction').style.display='';
  $('#hName').textContent=p.name;$('#hDesc').textContent=p.desc;$('#hPrice').textContent=money(p.price);
  const vs=[0,1].map(i=>products[(cp+i)%products.length]).filter((x,i,a)=>x&&a.indexOf(x)===i);
- $('#cards').innerHTML=vs.map(x=>`<div class="card ${x.id==fid?'active':''}" data-act="pick" data-id="${esc(x.id)}"><img src="${esc(x.img)}" alt="${esc(x.name)}"${x.dim?' style="filter:brightness(.7)"':''}><div class="card-info"><span>${esc(x.name)}</span><span>${money(x.price)}</span></div></div>`).join('')}
+ $('#cards').innerHTML=vs.map(x=>`<div class="card ${x.id==fid?'active':''}" data-act="pick" data-id="${esc(x.id)}"><img src="${esc(safeImgSrc(x.img))}" alt="${esc(x.name)}"${x.dim?' style="filter:brightness(.7)"':''}><div class="card-info"><span>${esc(x.name)}</span><span>${money(x.price)}</span></div></div>`).join('')}
 function pick(id){if(isSwitching||id==fid)return;fid=id;renderHero();switchProduct(P(id))}
 
 function switchProduct(p){
@@ -300,14 +304,15 @@ function animate(){const time=Date.now()*.001;
   berry.style.transform=`translate(${rx+bx}px,${ry+by+Math.sin(ph)*15}px) rotate(${ang+Math.cos(ph)*6}deg)`});
  requestAnimationFrame(animate)}
 animate();
-setInterval(()=>{if(document.hidden)return;const b=document.createElement('div'),s=Math.random()*20+10,d=Math.random()*6+4;b.className='bub';b.style.cssText=`width:${s}px;height:${s}px;left:${Math.random()*100}%;bottom:-50px;opacity:.4;animation:up ${d}s linear forwards`;$('#bubbles').appendChild(b);setTimeout(()=>b.remove(),d*1000)},400);
+
+setInterval(()=>{if(document.hidden||matchMedia('(prefers-reduced-motion:reduce)').matches)return;const b=document.createElement('div'),s=Math.random()*20+10,d=Math.random()*6+4;b.className='bub';b.style.cssText=`width:${s}px;height:${s}px;left:${Math.random()*100}%;bottom:-50px;opacity:.4;animation:up ${d}s linear forwards`;$('#bubbles').appendChild(b);setTimeout(()=>b.remove(),d*1000)},400);
 
 /* ---- каталог и корзина ---- */
 function renderShop(){const cats=['Все',...new Set(products.map(p=>p.cat))];
  if(!cats.includes(cat))cat='Все';
  $('#chips').innerHTML=cats.map(c=>`<button class="chip ${c==cat?'on':''}" data-act="cat" data-c="${esc(c)}">${esc(c)}</button>`).join('');
  const l=products.filter(p=>(cat=='Все'||p.cat==cat)&&(p.name+p.desc+p.cat).toLowerCase().includes(query.toLowerCase()));
- $('#grid').innerHTML=l.length?l.map(p=>`<article class="pc" data-pid="${esc(p.id)}"><img src="${esc(p.img)}" alt="${esc(p.name)}"${p.dim?' style="filter:brightness(.7) drop-shadow(0 20px 30px rgba(0,0,0,.5))"':''}><small>${esc(p.cat)}</small><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><div class="row"><span class="price">${money(p.price)}</span><div class="btns"><button class="mini" data-act="openCard" data-id="${esc(p.id)}">К товару</button><button class="add" data-act="add" data-id="${esc(p.id)}">В корзину</button></div></div></article>`).join(''):'<p class="empty">Ничего не найдено</p>'}
+ $('#grid').innerHTML=l.length?l.map(p=>`<article class="pc" data-pid="${esc(p.id)}"><img src="${esc(safeImgSrc(p.img))}" alt="${esc(p.name)}"${p.dim?' style="filter:brightness(.7) drop-shadow(0 20px 30px rgba(0,0,0,.5))"':''}><small>${esc(p.cat)}</small><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p><div class="row"><span class="price">${money(p.price)}</span><div class="btns"><button class="mini" data-act="openCard" data-id="${esc(p.id)}">К товару</button><button class="add" data-act="add" data-id="${esc(p.id)}">В корзину</button></div></div></article>`).join(''):'<p class="empty">Ничего не найдено</p>'}
 
 function cartPid(key){return key.split('::')[0]}
 function cartOpts(key){const raw=key.split('::')[1];if(!raw)return{};try{return JSON.parse(raw)}catch(e){return{}}}
@@ -326,14 +331,14 @@ function getVariantStock(p,opts){
  if(p.variantStock&&typeof p.variantStock==='object'&&vk in p.variantStock){
   return Math.max(0,Number(p.variantStock[vk])||0);
  }
- return Math.max(0,Number(p.stock)??10);
+ return stockNum(p.stock);
 }
 function getTotalStock(p){
  if(!p)return 0;
  if(p.variantStock&&typeof p.variantStock==='object'&&Object.keys(p.variantStock).length){
   return Object.values(p.variantStock).reduce((a,b)=>a+Math.max(0,Number(b)||0),0);
  }
- return Math.max(0,Number(p.stock)??10);
+ return stockNum(p.stock);
 }
 
 function renderCart(){
@@ -352,6 +357,37 @@ function renderCart(){
  }).join(''):'<p class="empty">Корзина пуста</p>';
  $('#sum').textContent=money(s);$('#cnt').textContent=n;
 }
+
+/* ---- кнопки +/− в корзине: клик и удержание ---- */
+function cartStep(key,d){
+ if(!user()||(d<0&&!(key in cart)))return false;
+ if(d>0){
+  const p=P(cartPid(key));if(!p)return false;
+  const maxQ=getVariantStock(p,cartOpts(key));
+  if((cart[key]||0)>=maxQ){toast(`Больше нет в наличии (остаток: ${maxQ} шт.)`);return false}
+  cart[key]=(cart[key]||0)+1;
+ }else{
+  cart[key]=(cart[key]||0)-1;
+  if(cart[key]<=0)delete cart[key];
+ }
+ saveCart();return key in cart;
+}
+(()=>{
+ let t1=0,t2=0;
+ const stop=()=>{clearTimeout(t1);clearInterval(t2);t1=t2=0};
+ document.addEventListener('pointerdown',e=>{
+  const b=e.target.closest&&e.target.closest('.qty button[data-act]');
+  if(!b||e.button>0)return;
+  const d=b.dataset.act==='inc'?1:b.dataset.act==='dec'?-1:0,key=b.dataset.key;
+  if(!d)return;
+  stop();
+  if(!cartStep(key,d))return;
+  t1=setTimeout(()=>{t2=setInterval(()=>{if(!cartStep(key,d))stop()},90)},380);
+ });
+ ['pointerup','pointercancel','blur'].forEach(ev=>addEventListener(ev,stop));
+ document.addEventListener('visibilitychange',stop);
+ document.addEventListener('contextmenu',e=>{if(e.target.closest&&e.target.closest('.qty button'))e.preventDefault()});
+})();
 
 function addCart(id,opts=null){
  const p=P(id);if(!p)return;
@@ -448,11 +484,11 @@ const openModal=(h,wide=false)=>{window.onEnter=null;$('#box').classList.toggle(
 const closeAll=()=>{$('#modal').classList.remove('open');$('#drawer').classList.remove('open');$('#mask').classList.remove('open')};
 const fbErr=c=>({'auth/invalid-credential':'Неверный email или пароль','auth/invalid-email':'Некорректный email','auth/email-already-in-use':'Такой email уже зарегистрирован','auth/weak-password':'Пароль слишком простой (минимум 6 символов)','auth/too-many-requests':'Слишком много попыток, подождите немного','auth/network-request-failed':'Нет интернета','auth/operation-not-allowed':'В Firebase не включён вход по Email/Password','permission-denied':'Нет прав на это действие'}[c]||'Ошибка: '+c);
 function authView(mode,err=''){const reg=mode=='reg';
- openModal(`<h3>${reg?'Регистрация':'Вход'}</h3><div id="af" class="fm">${reg?'<input name="name" placeholder="Имя" required>':''}<input name="email" type="email" placeholder="Email" autocomplete="username" required><input name="pass" type="password" placeholder="Пароль (мин. 6 символов)" autocomplete="current-password" required><div class="err">${esc(err)}</div><button class="wide" data-act="doAuth">${reg?'Зарегистрироваться':'Войти'}</button><button class="lnk" data-act="${reg?'login':'reg'}">${reg?'Уже есть аккаунт? Войти':'Нет аккаунта? Зарегистрироваться'}</button></div>`);
- window.onEnter=window.doAuth=async()=>{const f=fd('#af');f.email=(f.email||'').trim().toLowerCase();f.pass=(f.pass||'').trim();
+ openModal(`<h3>${reg?'Регистрация':'Вход'}</h3><div id="af" class="fm">${reg?'<input name="name" placeholder="Имя" required>':''}<input name="email" type="email" placeholder="Email" autocomplete="username" required><input name="pass" type="password" placeholder="Пароль (мин. 6 символов)" autocomplete="${reg?'new-password':'current-password'}" required><div class="err">${esc(err)}</div><button class="wide" data-act="doAuth">${reg?'Зарегистрироваться':'Войти'}</button><button class="lnk" data-act="${reg?'login':'reg'}">${reg?'Уже есть аккаунт? Войти':'Нет аккаунта? Зарегистрироваться'}</button></div>`);
+ window.onEnter=window.doAuth=async()=>{const f=fd('#af');f.email=(f.email||'').trim().toLowerCase();f.pass=f.pass||'';
   if(!f.email||f.pass.length<6||(reg&&!(f.name||'').trim()))return authView(mode,'Заполните все поля (пароль от 6 символов)');
   try{openAdminAfter=!reg;
-   if(reg){const c=await createUserWithEmailAndPassword(auth,f.email,f.pass);await updateProfile(c.user,{displayName:f.name.trim()});cur&&(cur.name=f.name.trim())}
+   if(reg){regName=f.name.trim();const c=await createUserWithEmailAndPassword(auth,f.email,f.pass);await updateProfile(c.user,{displayName:f.name.trim()});if(cur){cur.name=f.name.trim();syncAuth()}}
    else await signInWithEmailAndPassword(auth,f.email,f.pass);
    closeAll();toast('Добро пожаловать!')}catch(e){openAdminAfter=false;authView(mode,fbErr(e.code))}}}
 const syncAuth=()=>{const u=user();$('#authBtn').textContent=u?u.name:'Войти';$('#authBtn').dataset.act=u?'account':'auth';$('#adminBtn').hidden=!isAdmin()};
@@ -479,7 +515,7 @@ onAuthStateChanged(auth,async u=>{
    }
   }catch(e){}
  }
- cur={uid:u.uid,email,role,name:u.displayName||aname||(role==='super'?'Java':email.split('@')[0])};
+ cur={uid:u.uid,email,role,name:u.displayName||regName||aname||(role==='super'?'Java':email.split('@')[0])};
  syncAuth();
  loadUserCart();
  renderShop();
@@ -648,7 +684,7 @@ async function editProductView(prodId){
 }
 
 async function adminView(tab='add'){if(!isAdmin())return;
- if(isSuper()){try{adminList=(await getDocs(collection(db,'admins'))).docs.map(d=>({email:d.id,...d.data()}))}catch(e){adminList=[]}}
+ if(isSuper()){try{adminList=(await getDocs(collection(db,'admins'))).docs.map(d=>({email:d.id,...d.data()})).filter((a,i,r)=>r.findIndex(b=>b.email===a.email)===i)}catch(e){adminList=[]}}
  openModal(`
   <div class="adm-top">
    <button class="mini" data-act="close">← К магазину</button>
@@ -683,7 +719,6 @@ async function adminView(tab='add'){if(!isAdmin())return;
      <div id="mainImgPrev" class="prev-strip"></div>
      <label>Дополнительные фото в галерею карточки (можно выбрать сразу несколько)<input id="galImgInp" name="gallery" type="file" accept="image/*" multiple></label>
      <div id="galImgPrev" class="prev-strip"></div>
-     <label>Небольшое видео в карточку товара (MP4/WebM, до 600 КБ)<input name="video" type="file" accept="video/mp4,video/webm,video/*"></label>
     </div>
 
     <div class="adm-sec">
@@ -746,7 +781,6 @@ async function adminView(tab='add'){if(!isAdmin())return;
   if(!f.name.trim()||f.price===''||!f.cat.trim()||!f.img)return pe.textContent='Заполните название, цену, категорию и выберите главное фото';
   if(!HEX.test(f.c1))return;
   if(!f.img.type||!f.img.type.startsWith('image/'))return pe.textContent='Главный файл должен быть изображением';
-  if(f.video&&f.video.size>15*1024*1024)return pe.textContent='Видео слишком тяжёлое (максимум 15 МБ)';
   const options=collectAdminOptions().slice(0,4).map(o=>({...o,values:o.values.slice(0,8)}));
   const combos=buildCombinations(options);
   if(combos.length>36)return pe.textContent='Слишком много комбинаций параметров (максимум 36)';
@@ -761,11 +795,10 @@ async function adminView(tab='add'){if(!isAdmin())return;
     buildCombinations(options).forEach(c=>{
      const vk=makeVariantKey(c);
      const inp=document.querySelector(`.vstock-inp[data-vkey="${CSS.escape(vk)}"]`);
-     variantStock[vk]=Math.max(0,parseInt(inp?.value,10)??baseStock);
+     const n=parseInt(inp?.value,10);variantStock[vk]=Number.isFinite(n)?Math.max(0,n):baseStock;
     });
    }
    const totalQty=options.length?Object.values(variantStock).reduce((a,b)=>a+b,0):baseStock;
-   if(f.video&&f.video.size)return pe.textContent='Без Firebase Storage видео лучше вставлять внешней https-ссылкой или не загружать файлом';
    const mainBlob=await compressImgToBlob(f.img,720);
    const imgUrl=await storeMediaInFirestore(mainBlob,260000);
    const p={name:f.name.trim(),price:Math.max(0,+f.price||0),cat:f.cat.trim(),desc:f.desc.trim(),stock:totalQty,c1:f.c1,img:imgUrl,created:Date.now()};
@@ -804,7 +837,7 @@ onSnapshot(collection(db,'products'),snap=>{
  fbProducts=snap.docs.map(d=>{
   const raw=d.data()||{};
   const safePrice=Math.max(0,Number(raw.price)||0);
-  const safeStock=Math.max(0,Number(raw.stock)??10);
+  const safeStock=stockNum(raw.stock);
   const cleanVs={};
   if(raw.variantStock&&typeof raw.variantStock==='object'&&!Array.isArray(raw.variantStock)){
    for(const [vk,vv] of Object.entries(raw.variantStock)){
@@ -848,7 +881,7 @@ $('#grid').addEventListener('touchend',e=>{
  else{lastTapTime=now;lastTapPid=pid}
 });
 
-document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]');if(!t)return;const id=t.dataset.id,key=t.dataset.key;
+document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]');if(!t)return;if((t.dataset.act==='inc'||t.dataset.act==='dec')&&e.detail!==0)return;const id=t.dataset.id,key=t.dataset.key;
  const acts={
   add:()=>addCart(id),
   addHero:()=>P(fid)&&addCart(fid),
@@ -866,14 +899,8 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
    $('#drawer').classList.add('open');$('#mask').classList.add('open');
   },
   close:closeAll,
-  inc:()=>{
-   if(!user())return;
-   const p=P(cartPid(key));if(!p)return;
-   const maxQ=getVariantStock(p,cartOpts(key));
-   if((cart[key]||0)>=maxQ)return toast(`Больше нет в наличии (остаток: ${maxQ} шт.)`);
-   cart[key]=(cart[key]||0)+1;saveCart();
-  },
-  dec:()=>{if(!user())return;if(--cart[key]<=0)delete cart[key];saveCart()},
+  inc:()=>cartStep(key,1),
+  dec:()=>cartStep(key,-1),
   checkout:async()=>{
    const u=user();
    if(!u){toast('Войдите в аккаунт для оформления заказа');authView('login');return}
@@ -998,7 +1025,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
    toast('Вы вышли из аккаунта');
   },
   admin:()=>adminView('add'),
-  doAdmin:async()=>{if(!isSuper())return;const f=fd('#sf'),se=$('#se'),email=(f.email||'').trim().toLowerCase(),pass=(f.pass||'').trim(),name=(f.name||'').trim();
+  doAdmin:async()=>{if(!isSuper())return;const f=fd('#sf'),se=$('#se'),email=(f.email||'').trim().toLowerCase(),pass=f.pass||'',name=(f.name||'').trim();
    if(!name||!/^\S+@\S+\.\S+$/.test(email)||pass.length<6)return se.textContent='Укажите имя, email и пароль от 6 символов';
    if(email===SUPER_EMAIL)return se.textContent='Это супер-админ';
    const btn=document.querySelector('[data-act="doAdmin"]');if(btn)btn.disabled=true;
@@ -1028,7 +1055,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
     if(btn)btn.disabled=false;
    }
   },
-  revoke:async()=>{if(!isSuper())return;try{await deleteDoc(doc(db,'admins',t.dataset.email));adminView('admins');toast('Права сняты')}catch(x){toast(fbErr(x.code))}},
+  revoke:async()=>{if(!isSuper())return;try{const em=t.dataset.email,uid=adminList.find(a=>a.email===em)?.uid;await deleteDoc(doc(db,'admins',em));if(uid)await deleteDoc(doc(db,'admins',uid));adminView('admins');toast('Права сняты')}catch(x){toast(fbErr(x.code))}},
   editProd:()=>editProductView(id),
   doSaveEdit:async()=>{
    if(!isAdmin())return;
@@ -1063,7 +1090,7 @@ document.addEventListener('click',async e=>{const t=e.target.closest('[data-act]
      combos.forEach(c=>{
       const vk=makeVariantKey(c);
       const inp=document.querySelector(`#ef .edit-vstock[data-vkey="${CSS.escape(vk)}"]`);
-      nextVs[vk]=Math.max(0,Math.floor(Number(inp?.value)??Number(f.stock)??0));
+      const n=Math.floor(Number(inp?.value));nextVs[vk]=Number.isFinite(n)?Math.max(0,n):Math.max(0,Math.floor(Number(f.stock))||0);
      });
      patch.options=options;
      patch.variantStock=nextVs;
